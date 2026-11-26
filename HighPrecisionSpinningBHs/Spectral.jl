@@ -12,9 +12,10 @@ function interpolate1D(f::Function,Nx::Integer,Ny::Integer)
             cheb[k+1,i+1] = chebyshevt(k,x[i+1])
         end
     end
+    samples = f.(x)
     for j in 0:(Nx-1)
         for x_it in 1:Nx
-            c[j+1,1] += 2.0/Nx * f(x[x_it]) * cheb[j+1,x_it]
+            c[j+1,1] += 2.0/Nx * samples[x_it] * cheb[j+1,x_it]
         end
     end
     c[1,1]/=2.0
@@ -32,112 +33,53 @@ function interpolate1D!(F::Field,f::Function,Nx::Integer,Ny::Integer)
             cheb[k+1,i+1] = chebyshevt(k,x[i+1])
         end
     end
+    samples = f.(x)
     for j in 0:(Nx-1)
         for x_it in 1:Nx
-            (F.a)[j+1,1] += 2.0/Nx * f(x[x_it]) * cheb[j+1,x_it]
+            (F.a)[j+1,1] += 2.0/Nx * samples[x_it] * cheb[j+1,x_it]
         end
     end
     (F.a)[1,1]/=2.0
 end
 
 #APPROXIMATING A 2D FUNCTION f VIA CHEBYSHEV INTERPOLATION. RETURNS THE SPECTRAL COEFFICIENTS.
+# Project the sampled function radially first, then angularly.
+function project_2d!(coefficients, f, Nx, Ny, type, angular_offset, double_first_mode)
+    x = [-cos((2*i-1.0)/(2*Nx)*pi) for i in 1:Nx]
+    y = [pi*(i+0.5)/(2*Ny) for i in 0:Ny-1]
+    cheb = [chebyshevt(m-1, point) for m in 1:Nx, point in x]
+    trig = [dTrig(n-1+angular_offset, point, 0, type) for n in 1:Ny, point in y]
+    samples = [f(xpoint, ypoint) for xpoint in x, ypoint in y]
+    radial = zeros(Double64, Nx, Ny)
+
+    for j in 1:Ny, i in 1:Nx
+        sample = samples[i,j]
+        for m in 1:Nx
+            radial[m,j] += cheb[m,i]*sample
+        end
+    end
+    scale = 4.0/(Nx*Ny)
+    for n in 1:Ny, m in 1:Nx
+        projection = zero(Double64)
+        for j in 1:Ny
+            projection += radial[m,j]*trig[n,j]
+        end
+        weight = n == 1 && double_first_mode ? 2*scale : scale
+        coefficients[m,n] += weight*projection
+    end
+    coefficients[:,1] ./= 2.0
+    coefficients[1,:] ./= 2.0
+    return coefficients
+end
+
 function interpolate(f::Function,Nx::Integer,Ny::Integer,type::Integer)
-    c=zeros(Double64, (Nx,Ny))
-    x = Array{Double64, 1}(undef, Nx)
-    y = Array{Double64, 1}(undef, Ny)
-    cheb=Array{Double64, 2}(undef, Nx, Nx)
-    trig=Array{Double64, 2}(undef, Ny, Ny)
-    
-    for i in 1:Nx
-        x[i] = -cos((2*i-1.0)/(2*Nx)*pi)
-    end
-    for i in 0:Ny-1
-        y[i+1] = pi*(i+0.5)/(2*Ny)
-    end
-
-    for k in 0:Nx-1
-        for i in 0:Nx-1
-            cheb[k+1,i+1] = chebyshevt(k,x[i+1])
-        end
-    end
-
-    for k in 0:Ny-1
-        for i in 0:Ny-1
-            trig[k+1,i+1] = dTrig(k,y[i+1],0,type)
-        end
-    end
-    
-    for j in 0:(Nx-1)
-        for k in 0:(Ny-1)
-            for x_it in 1:Nx
-                for y_it in 1:Ny
-                    if k==0 && (type == 2 || type == 4)
-                        c[j+1,k+1] += 8.0/(Nx*Ny) * f(x[x_it],y[y_it]) * cheb[j+1,x_it] * trig[k+1,y_it]
-                    else
-                        c[j+1,k+1] += 4.0/(Nx*Ny) * f(x[x_it],y[y_it]) * cheb[j+1,x_it] * trig[k+1,y_it]
-                    end
-                end
-            end
-        end
-    end
-    
-    for j in 1:Nx
-        c[j,1] /= 2.0
-    end
-    for k in 1:Ny
-        c[1,k] /= 2.0
-    end
-    
-    return c
+    return project_2d!(zeros(Double64,Nx,Ny), f, Nx, Ny, type, 0, type == 2 || type == 4)
 end
 
 function interpolate!(F::Field,f::Function,Nx::Integer,Ny::Integer)
-    type=F.type
-    x = Array{Double64, 1}(undef, Nx)
-    y = Array{Double64, 1}(undef, Ny)
-    cheb=Array{Double64, 2}(undef, Nx, Nx)
-    trig=Array{Double64, 2}(undef, Ny, Ny)
-
-    aux = type==3 ? 1 : 0
-    
-    for i in 1:Nx
-        x[i] = -cos((2*i-1.0)/(2*Nx)*pi)
-    end
-    for i in 0:Ny-1
-        y[i+1] = pi*(i+0.5)/(2*Ny)
-    end
-
-    for k in 0:Nx-1
-        for i in 0:Nx-1
-            cheb[k+1,i+1] = chebyshevt(k,x[i+1])
-        end
-    end
-
-    for k in 0:Ny-1
-        for i in 0:Ny-1
-            trig[k+1,i+1] = dTrig(k+aux,y[i+1],0,type)
-        end
-    end
-    
-    coeff_aux = 4.0 / (Nx * Ny)
-
-    for j in 0:(Nx-1)
-        for k in 0:(Ny-1)
-            coeff = (k == 0 && type!= 1) ? 2.0 * coeff_aux : coeff_aux
-            for x_it in 1:Nx
-                for y_it in 1:Ny
-                    (F.a)[j+1,k+1] += coeff * f(x[x_it],y[y_it]) * cheb[j+1,x_it] * trig[k+1,y_it]
-                end
-            end
-        end
-    end
-    
-    for j in 1:Nx
-        (F.a)[j,1] /= 2.0
-    end
-    for k in 1:Ny
-        (F.a)[1,k] /= 2.0
-    end
+    type = F.type
+    project_2d!(view(F.a,1:Nx,1:Ny), f, Nx, Ny, type, type == 3 ? 1 : 0, type != 1)
+    return nothing
 end
 
 #Converts coefficients of 1D approximation such that they can be used in a 2D problem. In our context, takes a static solution and puts it in a form such that it can be used as an approximation for a slowly rotating axisymmetric solution.

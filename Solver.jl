@@ -1,6 +1,6 @@
 @changeprecision Double64 begin
 
-function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, spin::Bool=true, tol::Double64=1e-11, guess=nothing, branch::Int64=1, ToPrint::Bool=false, ergosphere::Bool=false, light_ring::Bool=false, isco::Bool=false, petrov::Bool=false, sphericity::Bool=false, linvel::Bool=false)
+function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, spin::Bool=true, tol::Double64=1e-11, guess=nothing, branch::Int64=1, ToPrint::Bool=false, ergosphere::Bool=false, light_ring::Bool=false, isco::Bool=false, petrov::Bool=false, sphericity::Bool=false, linvel::Bool=false, mixed_precision::Bool=true)
     println()
     println("Solver initated with:")
 
@@ -32,28 +32,17 @@ function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, s
     else
         #USE guess AS INITIAL GUESS IF THE USER PROVIDES ONE
         Nxguess, Nyguess = size(guess)
-        Nxguess /= length(fields)  # Since guess is 6Na x Nb
-        Nxguess = floor(Int,Nxguess)
-
+        Nxguess = div(Nxguess, length(fields))
+        rows = min(Nxguess, Nx)
+        cols = min(Nyguess, Ny)
         for (i, var) in enumerate(fields)
-            block = guess[(i-1)*Nxguess+1 : i*Nxguess, 1:Nyguess]
-
-            # Prepare resized array of target size
-            resized = zeros(Nx, Ny)
-            rows = min(Nxguess, Nx)
-            cols = min(Nyguess, Ny)
-            resized[1:rows, 1:cols] .= block[1:rows, 1:cols]
-
-            var.a .= resized
+            offset = (i-1)*Nxguess
+            var.a[1:rows, 1:cols] .= view(guess, offset+1:offset+rows, 1:cols)
         end
-
     end
 
-    #THE LINE BELOW COMPUTES THE PHYSICAL QUANTITIES FOR A COMPARABLE KERR BH
-    Mkerr, Jkerr, χkerr, Thkerr, Ahkerr, Ωhkerr = quantities_kerr(WBC,rh,spin,branch)
-
     #HERE WE SOLVE THE SYSTEM OF PDEs
-    sol=solve_system(f,g,h,W,T,U,tol,WBC,rh,Mh,a0,spin,true,30)
+    sol=solve_system(f,g,h,W,T,U,tol,WBC,rh,Mh,a0,spin,true,30; mixed_precision)
     convergence=sol.f_converged || sol.x_converged
 
     if convergence
@@ -184,7 +173,7 @@ function SolNoGuess()
     a0=100.0
     Mh=10.0
     rh=0.5
-    WBC=0.01
+    WBC=0.02
     @time OneSolution(WBC=WBC,rh=rh,Mh=Mh,a0=a0,spin=false,tol=1e-10,branch=1,ToPrint=false,ergosphere=false,light_ring=false,isco=false)
 end
 

@@ -30,3 +30,13 @@ If you use this code you are kindly asked to cite the following papers:
 ```
 
 To install the code, please refer to the [SpinningBlackHoles.jl](https://github.com/pgsfernandes/SpinningBlackHoles.jl) repository for instructions. Note, however, that additional packages are required for this updated version. The names of all necessary packages can be found in the files `HighPrecisionSpinningBHs/SpinningBlackHoles.jl` and `System.jl` within this repository.
+
+## Running the solver
+
+From the repository directory, run the bundled example with Julia threads enabled.
+
+```sh
+julia --threads=auto -e 'include("System.jl"); include("Solver.jl")'
+```
+
+The Newton solver evaluates the residual and analytic Jacobian in `Double64`. It uses a row-scaled `Float64` LU factorization for the Newton step, checks the linear residual in `Double64`, and falls back to a `Double64` solve if iterative refinement fails its accuracy check. Pass `mixed_precision=false` to `OneSolution` or `solve_system` to use `Double64` LU directly. Jacobian assembly and refinement can use Julia threads.
