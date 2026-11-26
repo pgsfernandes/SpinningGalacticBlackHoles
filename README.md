@@ -40,3 +40,15 @@ julia --threads=auto -e 'include("System.jl"); include("Solver.jl")'
 ```
 
 The Newton solver evaluates the residual and analytic Jacobian in `Double64`. It uses a row-scaled `Float64` LU factorization for the Newton step, checks the linear residual in `Double64`, and falls back to a `Double64` solve if iterative refinement fails its accuracy check. Pass `mixed_precision=false` to `OneSolution` or `solve_system` to use `Double64` LU directly. Jacobian assembly and refinement can use Julia threads.
+
+### Halo profiles
+
+In a loaded Julia session, run
+`SolNoGuess(profile=:nfw)` or pass `profile=:nfw, tau=10` to
+`OneSolution` to select the smoothly truncated NFW profile. For NFW,
+`a0` is the scale radius `rs`, `tau = rt/rs` defaults to 10, and `Mh`
+is the reference input mass `Min` that fixes the normalization of the
+truncated NFW density. The physical halo mass is computed from the solution.
+
+The NFW source uses the same single-domain equilibrium solver. Check radial
+convergence when the halo or truncation radius is large compared with the horizon.

@@ -7,12 +7,15 @@ using ChangePrecision, DoubleFloats
 
 #SMALL RESOLUTION TO PROVIDE AN EXAMPLE THAT RUNS QUICKLY
 #DEFINE RESOLUTION IN x
-global const Nx=100
+global const Nx=120
 #DEFINE RESOLUTION IN y
 global const Ny=6
 
 include("HighPrecisionSpinningBHs/SpinningBlackHoles.jl")
 using .SpinningBlackHoles, NLsolve, DelimitedFiles, Cubature, Printf, LinearAlgebra
+
+using QuadGK: quadgk
+include("NFW.jl")
 
 LoadSystem()
 
@@ -221,11 +224,18 @@ struct CollocationWorkspace
     cosy::Vector{Double64}
 end
 
-function CollocationWorkspace(rh, Mh, a0, y=Y)
+function CollocationWorkspace(rh, Mh, a0, y=Y; profile::Symbol=:hernquist, tau::Real=10)
+    density_profile = if profile === :hernquist
+        x -> e(x, y[1], rh, Mh, a0)
+    elseif profile === :nfw
+        nfw_density(rh, a0, Mh, Double64(tau))
+    else
+        throw(ArgumentError("profile must be :hernquist or :nfw"))
+    end
     density = zeros(Double64, Nx)
     for i in 2:Nx-1
         # The density profile is independent of angle and the Newton iterate.
-        density[i] = e(X[i], y[1], rh, Mh, a0)
+        density[i] = density_profile(X[i])
     end
     angles = y[2:Ny+1]
     return CollocationWorkspace(
@@ -309,7 +319,7 @@ end
 function residual_jac!(R::Union{Nothing,Matrix{Double64}}, J::Union{Nothing,Matrix{Double64}},
                        a::Matrix{Double64}, f::Field,g::Field,h::Field,W::Field,T::Field,U::Field,
                        WBC::Double64,rh::Double64,Mh::Double64,a0::Double64,spin::Bool,
-                       x::Vector{Double64}=X,y::Vector{Double64}=Y)
+                       x::Vector{Double64}=X,y::Vector{Double64}=Y; profile::Symbol=:hernquist, tau::Real=10)
     dims = (NFields*Nx, Ny)
     size(a) == dims || throw(DimensionMismatch("unexpected coefficient matrix size"))
     R === nothing || size(R) == dims || throw(DimensionMismatch("unexpected residual matrix size"))
@@ -319,7 +329,7 @@ function residual_jac!(R::Union{Nothing,Matrix{Double64}}, J::Union{Nothing,Matr
     for field in fields
         field.a = Matrix{Double64}(undef,Nx,Ny)
     end
-    work = CollocationWorkspace(rh,Mh,a0,y)
+    work = CollocationWorkspace(rh,Mh,a0,y; profile,tau)
     return residual_jac!(R,J,a,fields,WBC,rh,spin,work)
 end
 
@@ -353,11 +363,11 @@ function residual_jac!(R, J, a, fields, WBC, rh, spin, work)
 end
 
 #SOLVE THE NON-LINEAR SYSTEM TO OBTAIN THE SOLUTIONS
-function solve_system(f::Field,g::Field,h::Field,W::Field,T::Field,U::Field,tol::Double64,WBC::Double64,rh::Double64,Mh::Double64,a0::Double64,spin::Bool=false,show_trace::Bool=true,iterations::Int64=30,method = :newton; mixed_precision::Bool=true)
+function solve_system(f::Field,g::Field,h::Field,W::Field,T::Field,U::Field,tol::Double64,WBC::Double64,rh::Double64,Mh::Double64,a0::Double64,spin::Bool=false,show_trace::Bool=true,iterations::Int64=30,method = :newton; mixed_precision::Bool=true, profile::Symbol=:hernquist, tau::Real=10)
     fields = (f,g,h,W,T,U)
     all(field -> size(field.a) == (Nx, Ny), fields) ||
         throw(DimensionMismatch("unexpected field coefficient size"))
-    work = CollocationWorkspace(rh,Mh,a0)
+    work = CollocationWorkspace(rh,Mh,a0; profile,tau)
     equations = only_fj!((R,J,a)->residual_jac!(R,J,a,fields,WBC,rh,spin,work))
     initial = vcat(f.a,g.a,h.a,W.a,T.a,U.a)
     # Keep each field's callback storage independent of its input coefficients.
@@ -447,3 +457,4 @@ function refined_linsolve!(x, A, b, work)
     end
     return copyto!(x, A\b)
 end
+nothing

@@ -1,6 +1,6 @@
 @changeprecision Double64 begin
 
-function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, spin::Bool=true, tol::Double64=1e-11, guess=nothing, branch::Int64=1, ToPrint::Bool=false, ergosphere::Bool=false, light_ring::Bool=false, isco::Bool=false, petrov::Bool=false, sphericity::Bool=false, linvel::Bool=false, mixed_precision::Bool=true)
+function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, spin::Bool=true, tol::Double64=1e-11, guess=nothing, branch::Int64=1, ToPrint::Bool=false, ergosphere::Bool=false, light_ring::Bool=false, isco::Bool=false, petrov::Bool=false, sphericity::Bool=false, linvel::Bool=false, mixed_precision::Bool=true, profile::Symbol=:hernquist, tau::Real=10)
     println()
     println("Solver initated with:")
 
@@ -42,7 +42,7 @@ function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, s
     end
 
     #HERE WE SOLVE THE SYSTEM OF PDEs
-    sol=solve_system(f,g,h,W,T,U,tol,WBC,rh,Mh,a0,spin,true,30; mixed_precision)
+    sol=solve_system(f,g,h,W,T,U,tol,WBC,rh,Mh,a0,spin,true,30; mixed_precision,profile,tau)
     convergence=sol.f_converged || sol.x_converged
 
     if convergence
@@ -118,6 +118,9 @@ function OneSolution(;WBC::Double64, rh::Double64, Mh::Double64, a0::Double64, s
             v=[rh,M,Mhalo,Mhguess,a0,χBH,Th,Ah,Ωh]
             verror=[Nx,Ny,δM,δk]
             dirstring = @sprintf("../Galactic Solutions/j=%.3f, Mh=%.3f, a0=%.3f, Nx=%d, Ny=%d", abs(χBH), Mhalo, a0, Nx, Ny)
+            if profile === :nfw
+                dirstring *= ", profile=nfw, tau=$tau"
+            end
             mkpath(dirstring)
             PrintData(string(dirstring,"/","f.dat"),f.a)
             PrintData(string(dirstring,"/","g.dat"),g.a)
@@ -160,24 +163,24 @@ function read_sol()
     return rh, M, Mhalo, Mhguess, a0, χBH, Th, Ah, Ωh, guess
 end
 
-function SolGuess()
+function SolGuess(; profile::Symbol=:hernquist, tau::Real=10)
     rh, M, Mhalo, Mhguess, a0, χBH, Th, Ah, Ωh, guess = read_sol()
 
     WBC = Ωh*rh^2
 
-    @time OneSolution(WBC=WBC,rh=rh,Mh=Mhguess,a0=a0,spin=false,tol=1e-10,branch=1,ToPrint=true,ergosphere=false,light_ring=false,isco=false, guess=guess)
+    @time OneSolution(WBC=WBC,rh=rh,Mh=Mhguess,a0=a0,spin=false,tol=1e-10,branch=1,ToPrint=true,ergosphere=false,light_ring=false,isco=false, guess=guess,profile=profile,tau=tau)
 end
 
-function SolNoGuess()
+function SolNoGuess(; profile::Symbol=:hernquist, tau::Real=10)
     #USES KERR SOLUTION WITH SAME MASS AND SPIN AS INITIAL GUESS
     a0=100.0
     Mh=10.0
     rh=0.5
-    WBC=0.02
-    @time OneSolution(WBC=WBC,rh=rh,Mh=Mh,a0=a0,spin=false,tol=1e-10,branch=1,ToPrint=false,ergosphere=false,light_ring=false,isco=false)
+    WBC=0.015
+    @time OneSolution(WBC=WBC,rh=rh,Mh=Mh,a0=a0,spin=false,tol=1e-10,branch=1,ToPrint=false,ergosphere=false,light_ring=false,isco=false,profile=profile,tau=tau)
 end
 
-SolNoGuess()
+SolNoGuess(profile=:nfw)
 
 end
 nothing
